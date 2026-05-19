@@ -14,7 +14,7 @@ import {
   validateDateDropdowns,
   validateCompanyId
 } from '@/services/validationService';
-import { validateAddress } from '@/services/addressValidationService';
+import { validateAddress, buildAddressSuggestions } from '@/services/addressValidationService';
 
 const route = useRoute();
 const router = useRouter();
@@ -165,8 +165,12 @@ const phoneWarning = computed(() => validateCzechPhone(cp_phone_number.value) ==
 const originDateWarning = computed(() => validateDateDropdowns(originDay.value, originMonth.value, originYear.value) === false);
 const extinctionDateWarning = computed(() => validateDateDropdowns(extinctionDay.value, extinctionMonth.value, extinctionYear.value) === false);
 
-const addressValidationResult = ref(null); // true, false, or null
+const addressValidationResult = ref(null); // { valid, status, place } | null
 const addressValidating = ref(false);
+const addressSuggestions = ref({});
+
+const addressStatus = computed(() => addressValidationResult.value?.status || null);
+const hasAddressSuggestions = computed(() => Object.keys(addressSuggestions.value).length > 0);
 
 async function checkAddress() {
   const addr = {
@@ -178,16 +182,42 @@ async function checkAddress() {
   };
   if (!addr.street && !addr.township) {
     addressValidationResult.value = null;
+    addressSuggestions.value = {};
     return;
   }
   addressValidating.value = true;
   try {
-    addressValidationResult.value = await validateAddress(addr);
+    const result = await validateAddress(addr);
+    addressValidationResult.value = result;
+    if (result && result.status === 'POSSIBLE') {
+      addressSuggestions.value = buildAddressSuggestions(addr, result.place) || {};
+    } else {
+      addressSuggestions.value = {};
+    }
   } catch {
     addressValidationResult.value = null;
+    addressSuggestions.value = {};
   } finally {
     addressValidating.value = false;
   }
+}
+
+function acceptSuggestion(field) {
+  const value = addressSuggestions.value[field];
+  if (value == null) return;
+  if (field === 'street') street.value = value;
+  else if (field === 'house_number') house_number.value = value;
+  else if (field === 'zip_code') zip_code.value = value;
+  else if (field === 'township') township.value = value;
+  const next = { ...addressSuggestions.value };
+  delete next[field];
+  addressSuggestions.value = next;
+}
+
+function declineSuggestion(field) {
+  const next = { ...addressSuggestions.value };
+  delete next[field];
+  addressSuggestions.value = next;
 }
 </script>
 
@@ -220,19 +250,43 @@ async function checkAddress() {
         <div class="form-grid">
           <div class="form-group">
             <label class="form-label">Ulice</label>
-            <input class="form-input" v-model="street" placeholder="Ulice" />
+            <input class="form-input" :class="{ 'validation-warn-input': addressSuggestions.street }" v-model="street" placeholder="Ulice" />
+            <div v-if="addressSuggestions.street" class="address-suggestion">
+              <span class="address-suggestion-label">RÚIAN doporučuje:</span>
+              <span class="address-suggestion-value">{{ addressSuggestions.street }}</span>
+              <button class="btn-suggestion-accept" @click="acceptSuggestion('street')">Použít</button>
+              <button class="btn-suggestion-decline" @click="declineSuggestion('street')">Ponechat</button>
+            </div>
           </div>
           <div class="form-group">
             <label class="form-label">Číslo popisné</label>
-            <input class="form-input" v-model="house_number" placeholder="Číslo popisné" />
+            <input class="form-input" :class="{ 'validation-warn-input': addressSuggestions.house_number }" v-model="house_number" placeholder="Číslo popisné" />
+            <div v-if="addressSuggestions.house_number" class="address-suggestion">
+              <span class="address-suggestion-label">RÚIAN doporučuje:</span>
+              <span class="address-suggestion-value">{{ addressSuggestions.house_number }}</span>
+              <button class="btn-suggestion-accept" @click="acceptSuggestion('house_number')">Použít</button>
+              <button class="btn-suggestion-decline" @click="declineSuggestion('house_number')">Ponechat</button>
+            </div>
           </div>
           <div class="form-group">
             <label class="form-label">PSČ</label>
-            <input class="form-input" v-model="zip_code" placeholder="PSČ" />
+            <input class="form-input" :class="{ 'validation-warn-input': addressSuggestions.zip_code }" v-model="zip_code" placeholder="PSČ" />
+            <div v-if="addressSuggestions.zip_code" class="address-suggestion">
+              <span class="address-suggestion-label">RÚIAN doporučuje:</span>
+              <span class="address-suggestion-value">{{ addressSuggestions.zip_code }}</span>
+              <button class="btn-suggestion-accept" @click="acceptSuggestion('zip_code')">Použít</button>
+              <button class="btn-suggestion-decline" @click="declineSuggestion('zip_code')">Ponechat</button>
+            </div>
           </div>
           <div class="form-group">
             <label class="form-label">Obec</label>
-            <input class="form-input" v-model="township" placeholder="Obec" />
+            <input class="form-input" :class="{ 'validation-warn-input': addressSuggestions.township }" v-model="township" placeholder="Obec" />
+            <div v-if="addressSuggestions.township" class="address-suggestion">
+              <span class="address-suggestion-label">RÚIAN doporučuje:</span>
+              <span class="address-suggestion-value">{{ addressSuggestions.township }}</span>
+              <button class="btn-suggestion-accept" @click="acceptSuggestion('township')">Použít</button>
+              <button class="btn-suggestion-decline" @click="declineSuggestion('township')">Ponechat</button>
+            </div>
           </div>
           <div class="form-group">
             <label class="form-label">Země</label>
@@ -242,8 +296,10 @@ async function checkAddress() {
             <button class="btn-white btn-sm" @click="checkAddress" :disabled="addressValidating">
               {{ addressValidating ? 'Ověřování…' : 'Ověřit adresu (RÚIAN)' }}
             </button>
-            <span v-if="addressValidationResult === true" class="address-valid">✓ Adresa nalezena v RÚIAN</span>
-            <span v-else-if="addressValidationResult === false" class="validation-hint">⚠ Adresa nenalezena v RÚIAN</span>
+            <span v-if="addressStatus === 'MATCH'" class="address-valid">✓ Adresa nalezena v RÚIAN</span>
+            <span v-else-if="addressStatus === 'POSSIBLE' && hasAddressSuggestions" class="address-possible">⚠ Adresa nalezena pouze přibližně — viz návrhy oprav výše</span>
+            <span v-else-if="addressStatus === 'POSSIBLE'" class="address-valid">✓ Adresa nalezena v RÚIAN</span>
+            <span v-else-if="addressValidationResult && !addressValidationResult.valid" class="validation-hint">⚠ Adresa nenalezena v RÚIAN</span>
           </div>
         </div>
       </div>
@@ -364,5 +420,61 @@ async function checkAddress() {
   color: var(--green);
   font-weight: 600;
   margin-top: 0.15rem;
+}
+
+.address-possible {
+  font-size: 0.8rem;
+  color: var(--warning, #b58900);
+  font-weight: 600;
+  margin-top: 0.15rem;
+}
+
+.address-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  background-color: var(--warning-bg);
+  border-radius: 4px;
+  font-size: 0.85rem;
+}
+
+.address-suggestion-label {
+  color: var(--white-65);
+}
+
+.address-suggestion-value {
+  font-weight: 600;
+}
+
+.btn-suggestion-accept,
+.btn-suggestion-decline {
+  font-size: 0.8rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.btn-suggestion-accept {
+  background-color: var(--primary);
+  color: #fff;
+}
+
+.btn-suggestion-accept:hover {
+  filter: brightness(1.05);
+}
+
+.btn-suggestion-decline {
+  background-color: transparent;
+  color: var(--primary);
+  border-color: var(--white-85);
+}
+
+.btn-suggestion-decline:hover {
+  background-color: var(--white-95);
 }
 </style>

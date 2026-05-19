@@ -8,7 +8,7 @@ import { errorStore } from '@/stores/errorStore';
 
 const API_URL = import.meta.env.VITE_API_URL;
 
-// Cache: key = serialized address -> { valid: boolean, timestamp: number }
+// Cache: key = serialized address -> { result: { valid, status, place }, timestamp: number }
 const addressCache = new Map();
 
 /**
@@ -37,11 +37,12 @@ function hasValidatableAddress(address) {
 
 /**
  * Validate an address against the RUIAN API (via backend proxy).
- * Returns: true (valid), false (invalid), null (cannot validate / no data).
+ * Returns: { valid, status, place } (status is MATCH/POSSIBLE/NOT_FOUND/ERROR, place may be null),
+ * or null if the address cannot be validated.
  * Results are cached to avoid exceeding the rate limit.
  *
  * @param {Object} address - { street, house_number, zip_code, township, country }
- * @returns {Promise<boolean|null>}
+ * @returns {Promise<{valid: boolean, status: string|null, place: object|null}|null>}
  */
 export async function validateAddress(address) {
   if (!address || !hasValidatableAddress(address)) return null;
@@ -57,7 +58,7 @@ export async function validateAddress(address) {
 
   // Check cache
   if (addressCache.has(key)) {
-    return addressCache.get(key).valid;
+    return addressCache.get(key).result;
   }
 
   try {
@@ -87,8 +88,13 @@ export async function validateAddress(address) {
     }
 
     const data = await response.json();
-    addressCache.set(key, { valid: data.valid, timestamp: Date.now() });
-    return data.valid;
+    const result = {
+      valid: !!data.valid,
+      status: data.status || null,
+      place: data.place || null
+    };
+    addressCache.set(key, { result, timestamp: Date.now() });
+    return result;
   } catch (err) {
     errorStore.setError('RÚIAN API: ověření adresy selhalo — ' + err.message);
     return null;
@@ -97,13 +103,13 @@ export async function validateAddress(address) {
 
 /**
  * Get cached validation result for an address (no API call).
- * Returns: true (valid), false (invalid), undefined (not cached).
+ * Returns: { valid, status, place }, or undefined (not cached).
  */
 export function getCachedAddressValidation(address) {
   if (!address || !hasValidatableAddress(address)) return undefined;
   const key = cacheKey(address);
   if (addressCache.has(key)) {
-    return addressCache.get(key).valid;
+    return addressCache.get(key).result;
   }
   return undefined;
 }
@@ -113,4 +119,39 @@ export function getCachedAddressValidation(address) {
  */
 export function clearAddressCache() {
   addressCache.clear();
+}
+
+/**
+ * Compare a user-entered address against a RUIAN `place` object and return a
+ * map of suggested corrections per field. Only fields that differ are included.
+ * Returns null when there are no suggestions.
+ *
+ * @param {Object} address - { street, house_number, zip_code, township }
+ * @param {Object|null} place - RUIAN place object
+ * @returns {{street?: string, house_number?: string, zip_code?: string, township?: string}|null}
+ */
+export function buildAddressSuggestions(address, place) {
+  if (!address || !place) return null;
+  const norm = s => (s == null ? '' : String(s)).toLowerCase().trim();
+  const normDigits = s => (s == null ? '' : String(s)).replace(/\D/g, '');
+  const suggestions = {};
+
+  if (place.streetName && norm(address.street) !== norm(place.streetName)) {
+    suggestions.street = place.streetName;
+  }
+  if (place.cp && norm(address.house_number) !== norm(place.cp)) {
+    suggestions.house_number = String(place.cp);
+  }
+  if (place.zip && normDigits(address.zip_code) !== normDigits(place.zip)) {
+    suggestions.zip_code = String(place.zip);
+  }
+  // Township matches either the municipality or the municipality part (e.g. "Chlum" is a part of "Nová Včelnice").
+  const userTown = norm(address.township);
+  const mn = norm(place.municipalityName);
+  const mpn = norm(place.municipalityPartName);
+  if (place.municipalityName && userTown !== mn && userTown !== mpn) {
+    suggestions.township = place.municipalityName;
+  }
+
+  return Object.keys(suggestions).length > 0 ? suggestions : null;
 }

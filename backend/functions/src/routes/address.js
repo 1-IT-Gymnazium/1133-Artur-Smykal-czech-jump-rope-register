@@ -26,8 +26,10 @@ const validateAddress = async (req, res) => {
     }
 
     const data = await response.json();
-    const valid = data && (data.status === 'MATCH' || data.status === 'POSSIBLE');
-    return res.status(200).send({ valid });
+    const status = (data && data.status) || null;
+    const valid = status === 'MATCH' || status === 'POSSIBLE';
+    const place = (data && data.place) || null;
+    return res.status(200).send({ valid, status, place });
   } catch (err) {
     console.error('VALIDATE_ADDRESS_ERROR:', err);
     return res.status(500).send({ error: err.message });

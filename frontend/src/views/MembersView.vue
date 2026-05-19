@@ -257,9 +257,10 @@ async function validateMemberAddress(memberId, address) {
 
   try {
     const result = await validateAddress(address);
+    // Only flag if RUIAN explicitly couldn't find the address; treat POSSIBLE matches as valid here.
     addressValidationResults.value = {
       ...addressValidationResults.value,
-      [memberId]: result
+      [memberId]: result == null ? null : result.valid
     };
   } catch {
     // Don't mark as invalid on error

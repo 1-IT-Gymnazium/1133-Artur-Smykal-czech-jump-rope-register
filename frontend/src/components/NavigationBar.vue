@@ -258,4 +258,41 @@ async function handleExport(fn) {
     font-weight: 500;
     color: var(--primary);
   }
+
+  @media (max-width: 1600px) {
+    .nav-bar {
+      padding: 0 16px;
+    }
+    .logo {
+      height: 48px;
+      width: 122px;
+      margin-right: 16px;
+    }
+    .title {
+      font-size: 1.2rem;
+    }
+    .link {
+      padding: 0 0.6rem;
+    }
+    .link-text {
+      font-size: 0.95rem;
+    }
+    .nav-bar-right {
+      gap: 0.75rem;
+      margin-left: 0.25rem;
+    }
+    .profile-name {
+      font-size: 0.9rem;
+    }
+    .profile-role {
+      font-size: 0.75rem;
+    }
+    .dropdown-item {
+      padding: 0.6rem 1rem;
+      font-size: 0.9rem;
+    }
+    .dropdown-menu {
+      min-width: 220px;
+    }
+  }
 </style>
